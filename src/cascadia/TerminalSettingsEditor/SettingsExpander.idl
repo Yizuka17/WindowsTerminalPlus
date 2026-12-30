@@ -23,6 +23,9 @@ namespace Microsoft.Terminal.Settings.Editor
         Boolean IsExpanded;
         static Windows.UI.Xaml.DependencyProperty IsExpandedProperty { get; };
 
+        Boolean IsExperimental;
+        static Windows.UI.Xaml.DependencyProperty IsExperimentalProperty { get; };
+
         Windows.UI.Xaml.UIElement ItemsHeader;
         static Windows.UI.Xaml.DependencyProperty ItemsHeaderProperty { get; };
 
@@ -51,5 +54,12 @@ namespace Microsoft.Terminal.Settings.Editor
 
         Windows.UI.Xaml.Style DefaultStyle;
         Windows.UI.Xaml.Style ClickableStyle;
+    };
+
+    // The header toggle in SettingsExpander's Expander template. Unlike a plain
+    // ToggleButton, it ignores keys that bubble up from controls in the header.
+    [default_interface] runtimeclass SettingsExpanderHeaderButton : Windows.UI.Xaml.Controls.Primitives.ToggleButton
+    {
+        SettingsExpanderHeaderButton();
     };
 }

@@ -149,10 +149,6 @@
   <data name="SettingsValidateErrorTitle" xml:space="preserve">
     <value>Erreurs rencontrées lors du chargement des paramètres utilisateur</value>
   </data>
-  <data name="KeyboardServiceWarningText" xml:space="preserve">
-    <value>Le "{0}" n’est pas en cours d’exécution sur votre ordinateur. Cela peut empêcher le terminal de recevoir l’entrée au clavier.</value>
-    <comment>{0} will be replaced with the OS-localized name of the TabletInputService</comment>
-  </data>
   <data name="Ok" xml:space="preserve">
     <value>OK</value>
   </data>
@@ -164,6 +160,10 @@
   </data>
   <data name="SettingsMenuItem" xml:space="preserve">
     <value>Paramètres</value>
+  </data>
+  <data name="SystemMenuSettingsItem" xml:space="preserve">
+    <value>Paramè&amp;tres</value>
+    <comment>The "Settings" entry in the window's system menu (Alt+Space). The character after the &amp; is the access key, so it must not clash with the other system menu entries (Restore, Move, Size, Minimize, Maximize, Close).</comment>
   </data>
   <data name="MultiplePanes" xml:space="preserve">
     <value>Volets multiples</value>
@@ -742,6 +742,10 @@
   <data name="UnnamedWindowName" xml:space="preserve">
     <value>fenêtre sans nom</value>
     <comment>text used to identify when a window hasn't been assigned a name by the user</comment>
+  </data>
+  <data name="NewWindowMenuItem" xml:space="preserve">
+    <value>Nouvelle fenêtre</value>
+    <comment>Menu item to open a new terminal window.</comment>
   </data>
   <data name="NameThisWindowMenuItem" xml:space="preserve">
     <value>Nommer cette fenêtre...</value>

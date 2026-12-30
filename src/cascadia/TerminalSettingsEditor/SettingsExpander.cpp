@@ -5,6 +5,7 @@
 #include "SettingsExpander.h"
 #include "SettingsExpander.g.cpp"
 #include "SettingsExpanderItemStyleSelector.g.cpp"
+#include "SettingsExpanderHeaderButton.g.cpp"
 #include "SettingsControlsHelpers.h"
 
 using namespace winrt::Windows::Foundation;
@@ -21,6 +22,7 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
     DependencyProperty SettingsExpander::_HeaderIconProperty{ nullptr };
     DependencyProperty SettingsExpander::_ContentProperty{ nullptr };
     DependencyProperty SettingsExpander::_IsExpandedProperty{ nullptr };
+    DependencyProperty SettingsExpander::_IsExperimentalProperty{ nullptr };
     DependencyProperty SettingsExpander::_ItemsHeaderProperty{ nullptr };
     DependencyProperty SettingsExpander::_ItemsFooterProperty{ nullptr };
     DependencyProperty SettingsExpander::_ItemsProperty{ nullptr };
@@ -81,6 +83,14 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
                 xaml_typename<bool>(),
                 xaml_typename<Editor::SettingsExpander>(),
                 PropertyMetadata{ box_value(false), PropertyChangedCallback{ &SettingsExpander::_OnIsExpandedChanged } });
+        }
+        if (!_IsExperimentalProperty)
+        {
+            _IsExperimentalProperty = DependencyProperty::Register(
+                L"IsExperimental",
+                xaml_typename<bool>(),
+                xaml_typename<Editor::SettingsExpander>(),
+                PropertyMetadata{ box_value(false) });
         }
         if (!_ItemsHeaderProperty)
         {
@@ -172,7 +182,7 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         }
         if (const auto headerString{ unbox_value_or<hstring>(Header(), hstring{}) }; !headerString.empty())
         {
-            AutomationProperties::SetName(*this, headerString);
+            AutomationProperties::SetName(*this, BuildAccessibleName(headerString, IsExperimental()));
         }
     }
 
@@ -347,5 +357,30 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
             }
         }
         return _DefaultStyle;
+    }
+
+    // ButtonBase treats any Space/Enter/GamepadA that reaches it as a click, including keys that
+    // bubble up from a control hosted in the header (e.g. typing a space into a TextBox). It also
+    // marks those KeyDowns handled, which swallows the typed character. So only let the base class
+    // see keys that were aimed at the header itself, and leave the rest unhandled.
+    bool SettingsExpanderHeaderButton::_IsOwnKeyEvent(const Windows::UI::Xaml::Input::KeyRoutedEventArgs& e)
+    {
+        return e.OriginalSource() == get_strong().as<IInspectable>();
+    }
+
+    void SettingsExpanderHeaderButton::OnKeyDown(const Windows::UI::Xaml::Input::KeyRoutedEventArgs& e)
+    {
+        if (_IsOwnKeyEvent(e))
+        {
+            base_type::OnKeyDown(e);
+        }
+    }
+
+    void SettingsExpanderHeaderButton::OnKeyUp(const Windows::UI::Xaml::Input::KeyRoutedEventArgs& e)
+    {
+        if (_IsOwnKeyEvent(e))
+        {
+            base_type::OnKeyUp(e);
+        }
     }
 }

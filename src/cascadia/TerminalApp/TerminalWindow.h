@@ -119,7 +119,7 @@ namespace winrt::TerminalApp::implementation
 
         hstring Title();
         void TitlebarClicked();
-        bool OnDirectKeyEvent(const uint32_t vkey, const uint8_t scanCode, const bool down);
+        bool OnDirectKeyEvent(const uint32_t vkey, const uint8_t scanCode, const bool extended, const bool down);
 
         void CloseWindow();
         void WindowVisibilityChanged(const bool showOrHide);
@@ -196,8 +196,6 @@ namespace winrt::TerminalApp::implementation
                                    HRESULT settingsLoadedResult,
                                    const winrt::hstring& exceptionText);
         void _ShowLoadWarningsDialog(const IInspectable& sender, const Windows::Foundation::Collections::IVectorView<Microsoft::Terminal::Settings::Model::SettingsLoadWarnings>& warnings);
-
-        bool _IsKeyboardServiceEnabled();
 
         void _RefreshThemeRoutine();
         void _OnLoaded(const IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& eventArgs);

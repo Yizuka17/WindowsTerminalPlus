@@ -215,14 +215,16 @@ namespace ControlUnitTests
         auto expectedTop = 0;
         auto expectedViewHeight = 20;
         auto expectedBufferHeight = 20;
+        auto expectedToFire = true;
 
-        auto scrollChangedHandler = [&](auto&&, const Control::ScrollPositionChangedArgs& args) mutable {
-            VERIFY_ARE_EQUAL(expectedTop, args.ViewTop());
-            VERIFY_ARE_EQUAL(expectedViewHeight, args.ViewHeight());
-            VERIFY_ARE_EQUAL(expectedBufferHeight, args.BufferSize());
+        auto scrollChangedHandler = [&](const Control::implementation::CoreScrollPositionUpdate& args) mutable {
+            VERIFY_ARE_EQUAL(true, expectedToFire);
+            VERIFY_ARE_EQUAL(true, args.applyViewportTop);
+            VERIFY_ARE_EQUAL(expectedTop, args.viewportTop);
+            VERIFY_ARE_EQUAL(expectedViewHeight, args.viewportHeight);
+            VERIFY_ARE_EQUAL(expectedBufferHeight, args.bufferHeight);
         };
-        core->ScrollPositionChanged(scrollChangedHandler);
-        interactivity->ScrollPositionChanged(scrollChangedHandler);
+        core->ScrollPositionChanged = scrollChangedHandler;
 
         for (auto i = 0; i < 40; ++i)
         {
@@ -239,7 +241,7 @@ namespace ControlUnitTests
         // We printed that 40 times, but the final \r\n bumped the view down one MORE row.
         VERIFY_ARE_EQUAL(20, core->_terminal->GetViewport().Height());
         VERIFY_ARE_EQUAL(21, core->ScrollOffset());
-        VERIFY_ARE_EQUAL(20, core->ViewHeight());
+        VERIFY_ARE_EQUAL(20, core->ViewportSize().Height);
         VERIFY_ARE_EQUAL(41, core->BufferHeight());
 
         Log::Comment(L"Scroll up a line");
@@ -264,6 +266,7 @@ namespace ControlUnitTests
         }
         Log::Comment(L"Scrolling up more should do nothing");
         expectedTop = 0;
+        expectedToFire = false;
         interactivity->MouseWheel(modifiers,
                                   Core::Point{ 0, WHEEL_DELTA },
                                   Core::Point{ 0, 0 },
@@ -272,6 +275,7 @@ namespace ControlUnitTests
                                   Core::Point{ 0, WHEEL_DELTA },
                                   Core::Point{ 0, 0 },
                                   buttonState);
+        expectedToFire = true;
 
         Log::Comment(L"Scroll down 21 more times, to the bottom");
         for (auto i = 0; i < 21; ++i)
@@ -286,6 +290,7 @@ namespace ControlUnitTests
         }
         Log::Comment(L"Scrolling down more should do nothing");
         expectedTop = 21;
+        expectedToFire = false;
         interactivity->MouseWheel(modifiers,
                                   Core::Point{ 0, -WHEEL_DELTA },
                                   Core::Point{ 0, 0 },
@@ -294,6 +299,7 @@ namespace ControlUnitTests
                                   Core::Point{ 0, -WHEEL_DELTA },
                                   Core::Point{ 0, 0 },
                                   buttonState);
+        expectedToFire = true;
     }
 
     void ControlInteractivityTests::CreateSubsequentSelectionWithDragging()
@@ -404,7 +410,7 @@ namespace ControlUnitTests
         // We printed that 40 times, but the final \r\n bumped the view down one MORE row.
         VERIFY_ARE_EQUAL(20, core->_terminal->GetViewport().Height());
         VERIFY_ARE_EQUAL(21, core->ScrollOffset());
-        VERIFY_ARE_EQUAL(20, core->ViewHeight());
+        VERIFY_ARE_EQUAL(20, core->ViewportSize().Height);
         VERIFY_ARE_EQUAL(41, core->BufferHeight());
 
         // For this test, don't use any modifiers
@@ -488,7 +494,7 @@ namespace ControlUnitTests
         // We printed that 40 times, but the final \r\n bumped the view down one MORE row.
         VERIFY_ARE_EQUAL(20, core->_terminal->GetViewport().Height());
         VERIFY_ARE_EQUAL(21, core->ScrollOffset());
-        VERIFY_ARE_EQUAL(20, core->ViewHeight());
+        VERIFY_ARE_EQUAL(20, core->ViewportSize().Height);
         VERIFY_ARE_EQUAL(41, core->BufferHeight());
 
         Log::Comment(L"Scroll up a line");
@@ -519,7 +525,7 @@ namespace ControlUnitTests
         VERIFY_ARE_EQUAL(20, core->ScrollOffset());
 
         Log::Comment(L"Jump to line 5, so we can scroll down from there.");
-        interactivity->UpdateScrollbar(5);
+        interactivity->ScrollToOffset(5, true);
         VERIFY_ARE_EQUAL(5, core->ScrollOffset());
         Log::Comment(L"Scroll down 5 times, at which point we should accumulate a whole row of delta.");
         interactivity->MouseWheel(modifiers, Core::Point{ 0, -delta }, mousePos, state); // 1/5
@@ -534,7 +540,7 @@ namespace ControlUnitTests
         VERIFY_ARE_EQUAL(6, core->ScrollOffset());
 
         Log::Comment(L"Jump to the bottom.");
-        interactivity->UpdateScrollbar(21);
+        interactivity->ScrollToOffset(21, true);
         VERIFY_ARE_EQUAL(21, core->ScrollOffset());
         Log::Comment(L"Scroll a bit, then emit a line of text. We should reset our internal scroll position.");
         interactivity->MouseWheel(modifiers, Core::Point{ 0, delta }, mousePos, state); // 1/5
@@ -802,13 +808,13 @@ namespace ControlUnitTests
         // Reset it.
         interactivity->_rowsToScroll = 1;
 
-        auto scrollChangedHandler = [&](auto&&, const Control::ScrollPositionChangedArgs& args) mutable {
-            VERIFY_ARE_EQUAL(expectedTop, args.ViewTop());
-            VERIFY_ARE_EQUAL(expectedViewHeight, args.ViewHeight());
-            VERIFY_ARE_EQUAL(expectedBufferHeight, args.BufferSize());
+        auto scrollChangedHandler = [&](const Control::implementation::CoreScrollPositionUpdate& args) mutable {
+            VERIFY_ARE_EQUAL(true, args.applyViewportTop);
+            VERIFY_ARE_EQUAL(expectedTop, args.viewportTop);
+            VERIFY_ARE_EQUAL(expectedViewHeight, args.viewportHeight);
+            VERIFY_ARE_EQUAL(expectedBufferHeight, args.bufferHeight);
         };
-        core->ScrollPositionChanged(scrollChangedHandler);
-        interactivity->ScrollPositionChanged(scrollChangedHandler);
+        core->ScrollPositionChanged = scrollChangedHandler;
 
         for (auto i = 0; i < 40; ++i)
         {
@@ -825,7 +831,7 @@ namespace ControlUnitTests
         // We printed that 40 times, but the final \r\n bumped the view down one MORE row.
         VERIFY_ARE_EQUAL(20, core->_terminal->GetViewport().Height());
         VERIFY_ARE_EQUAL(21, core->ScrollOffset());
-        VERIFY_ARE_EQUAL(20, core->ViewHeight());
+        VERIFY_ARE_EQUAL(20, core->ViewportSize().Height);
         VERIFY_ARE_EQUAL(41, core->BufferHeight());
 
         expectedBufferHeight = 41;
@@ -884,7 +890,7 @@ namespace ControlUnitTests
         const auto scrollbackLength = settings->HistorySize();
         // Output lines equal to history size + viewport height to make sure we're
         // at the point where outputting more lines causes circular incrementing
-        for (auto i = 0; i < settings->HistorySize() + core->ViewHeight(); ++i)
+        for (int32_t i = 0, h = settings->HistorySize() + core->ViewportSize().Height; i < h; ++i)
         {
             conn->WriteInput(winrt_wstring_to_array_view(L"Foo\r\n"));
         }
@@ -1021,7 +1027,7 @@ namespace ControlUnitTests
         }
 
         // Output enough text for the selection to get pushed off the buffer
-        for (auto i = 0; i < settings->HistorySize() + core->ViewHeight(); ++i)
+        for (int32_t i = 0, h = settings->HistorySize() + core->ViewportSize().Height; i < h; ++i)
         {
             conn->WriteInput(winrt_wstring_to_array_view(L"Foo\r\n"));
         }
@@ -1076,7 +1082,7 @@ namespace ControlUnitTests
         auto& term{ *core->_terminal };
 
         // Output enough text for view to start scrolling
-        for (auto i = 0; i < core->ViewHeight() * 2; ++i)
+        for (int32_t i = 0, h = core->ViewportSize().Height * 2; i < h; ++i)
         {
             conn->WriteInput(winrt_wstring_to_array_view(L"Foo\r\n"));
         }
