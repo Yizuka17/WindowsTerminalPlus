@@ -5169,17 +5169,21 @@ namespace winrt::TerminalApp::implementation
                 bgColor = ThemeColor::ColorFromBrush(tabRowBg.Evaluate(res, terminalBrush, true));
             }
 
-            const auto acrylicBrush = Media::AcrylicBrush();
-            // Make sure that we use the same backdrop source as TermControl.
-            // If we don't, it'll cause the same flickering as in GH #14384
-            acrylicBrush.BackgroundSource(_currentWindowSettings().EnableUnfocusedAcrylic() ?
-                                              Media::AcrylicBackgroundSource::Backdrop :
-                                              Media::AcrylicBackgroundSource::HostBackdrop);
-            acrylicBrush.FallbackColor(bgColor);
-            acrylicBrush.TintColor(bgColor);
-            acrylicBrush.TintOpacity(0.5);
-
-            TitlebarBrush(acrylicBrush);
+            // Match the terminal backdrop and keep its composition connection alive
+            // across focus and tab changes that leave the titlebar material unchanged.
+            const auto source = _currentWindowSettings().EnableUnfocusedAcrylic() ?
+                                    Media::AcrylicBackgroundSource::Backdrop :
+                                    Media::AcrylicBackgroundSource::HostBackdrop;
+            const auto current = TitlebarBrush().try_as<Media::AcrylicBrush>();
+            if (!current || current.BackgroundSource() != source || til::color{ current.TintColor() } != bgColor)
+            {
+                const auto acrylicBrush = Media::AcrylicBrush();
+                acrylicBrush.BackgroundSource(source);
+                acrylicBrush.FallbackColor(bgColor);
+                acrylicBrush.TintColor(bgColor);
+                acrylicBrush.TintOpacity(0.5);
+                TitlebarBrush(acrylicBrush);
+            }
         }
         else if (tabRowBg)
         {
