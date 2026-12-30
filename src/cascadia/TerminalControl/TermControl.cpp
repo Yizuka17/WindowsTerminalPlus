@@ -4014,7 +4014,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     void TermControl::_EnterCommandHandler(const IInspectable& /*sender*/,
                                            const IInspectable& /*args*/)
     {
-        _core.SendInput(L"\r");
+        _core->WriteInputString(L"\r", WriteInputStringType::Raw);
         ContextMenu().Hide();
         SelectionContextMenu().Hide();
     }

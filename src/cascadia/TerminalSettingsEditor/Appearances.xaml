@@ -196,7 +196,7 @@
             <!--  Color scheme mode and theme-specific schemes  -->
             <StackPanel x:Name="ColorScheme"
                         Spacing="2">
-                <local:SettingsCard x:Uid="Profile_ColorSchemeMode">
+                <local:SettingsCard x:Name="ColorSchemeModeCard" x:Uid="Profile_ColorSchemeMode">
                     <StackPanel Style="{StaticResource SettingControlStackStyle}">
                         <ComboBox Padding="4"
                                   ItemTemplate="{StaticResource EnumComboBoxTemplate}"
@@ -209,7 +209,7 @@
                 </local:SettingsCard>
                 <Grid>
                     <StackPanel Spacing="2">
-                        <local:SettingsExpander x:Uid="Profile_DarkColorScheme">
+                        <local:SettingsExpander x:Name="DarkColorSchemeCard" x:Uid="Profile_DarkColorScheme">
                             <local:SettingsExpander.Content>
                     <StackPanel Style="{StaticResource SettingControlStackStyle}">
                         <ComboBox Padding="4"
@@ -427,7 +427,7 @@
                                 </ContentPresenter>
                             </local:SettingsExpander.ItemsHeader>
                         </local:SettingsExpander>
-                        <local:SettingsExpander x:Uid="Profile_LightColorScheme">
+                        <local:SettingsExpander x:Name="LightColorSchemeCard" x:Uid="Profile_LightColorScheme">
                             <local:SettingsExpander.Content>
                                 <StackPanel Style="{StaticResource SettingControlStackStyle}">
                                     <ComboBox Padding="4"
