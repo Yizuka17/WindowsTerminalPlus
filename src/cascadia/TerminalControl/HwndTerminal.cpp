@@ -308,23 +308,41 @@ struct HwndTerminal : public Microsoft::Console::Types::IControlAccessibilityInf
             ReleaseCapture();
             return 0;
         case WM_POINTERDOWN:
-            if (!IS_POINTER_INCONTACT_WPARAM(wParam))
-            {
-                break;
-            }
-            SetCapture(_hwnd.get());
-            _interactivity->TouchPressed(PointFromLParam(lParam));
-            return 0;
         case WM_POINTERUPDATE:
+        case WM_POINTERUP:
+        {
+            const auto id = GET_POINTERID_WPARAM(wParam);
+            const auto timestamp = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (uMsg == WM_POINTERUP)
+            {
+                _interactivity->TouchReleased(id, timestamp);
+                return 0;
+            }
             if (!IS_POINTER_INCONTACT_WPARAM(wParam))
             {
                 break;
             }
-            _interactivity->TouchMoved(PointFromLParam(lParam));
+
+            // WM_POINTER uses screen coordinates and captures each contact independently.
+            POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            if (!ScreenToClient(_hwnd.get(), &point))
+            {
+                break;
+            }
+            const MT::Core::Point position{ point.x, point.y };
+            if (uMsg == WM_POINTERDOWN)
+            {
+                _interactivity->TouchPressed(position, id, timestamp);
+            }
+            else
+            {
+                _interactivity->TouchMoved(position, id, timestamp);
+            }
             return 0;
-        case WM_POINTERUP:
-            _interactivity->TouchReleased();
-            ReleaseCapture();
+        }
+        case WM_POINTERCAPTURECHANGED:
+            _interactivity->PointerCanceled(GET_POINTERID_WPARAM(wParam));
             return 0;
         case WM_MOUSEWHEEL:
         case WM_MOUSEHWHEEL:

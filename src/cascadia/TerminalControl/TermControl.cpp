@@ -1995,7 +1995,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
         if (type == Windows::Devices::Input::PointerDeviceType::Touch)
         {
-            _interactivity->TouchPressed(_toTerminalOrigin(point.Position()), point.PointerId());
+            _interactivity->TouchPressed(_toTerminalOrigin(point.Position()), point.PointerId(), point.Timestamp());
         }
         else
         {
@@ -2048,7 +2048,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
         else if (type == Windows::Devices::Input::PointerDeviceType::Touch)
         {
-            _interactivity->TouchMoved(pixelPosition);
+            _interactivity->TouchMoved(pixelPosition, point.PointerId(), point.Timestamp());
         }
 
         args.Handled(true);
@@ -2074,8 +2074,6 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         const auto pixelPosition = _toTerminalOrigin(cursorPosition);
         const auto type = ptr.PointerDeviceType();
 
-        _ReleasePointerCapture(sender, args);
-
         if (type == Windows::Devices::Input::PointerDeviceType::Mouse ||
             type == Windows::Devices::Input::PointerDeviceType::Pen)
         {
@@ -2087,8 +2085,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
         else if (type == Windows::Devices::Input::PointerDeviceType::Touch)
         {
-            _interactivity->TouchReleased();
+            _interactivity->TouchReleased(point.PointerId(), point.Timestamp());
         }
+
+        _ReleasePointerCapture(sender, args);
 
         args.Handled(true);
     }
@@ -2099,12 +2099,10 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     void TermControl::_PointerInterruptedHandler(const Windows::Foundation::IInspectable& /*sender*/,
                                                  const Input::PointerRoutedEventArgs& args)
     {
-        const auto ptr = args.Pointer();
-        if (ptr.PointerDeviceType() == Windows::Devices::Input::PointerDeviceType::Touch)
+        if (!_IsClosing())
         {
-            _interactivity->TouchCanceled();
+            _interactivity->PointerCanceled(args.Pointer().PointerId());
         }
-
         args.Handled(true);
     }
 

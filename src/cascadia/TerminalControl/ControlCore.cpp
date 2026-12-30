@@ -1301,6 +1301,22 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     }
 
+    // AdjustFontSize uses pixels for cell-height profiles and points otherwise.
+    float ControlCore::ZoomSize() const
+    {
+        const auto size = _desiredFont.GetFontSizeInPt();
+        if (size > 0)
+        {
+            return size;
+        }
+        const auto& height = _desiredFont.GetCellHeight();
+        if (height.Reference() != CSSLengthPercentage::ReferenceFrame::None)
+        {
+            return std::max(1.0f, height.Resolve(0, 72.0f, 16.0f, 8.0f) * (96.0f / 72.0f));
+        }
+        return DEFAULT_FONT_SIZE;
+    }
+
     // Method Description:
     // - Adjust the font size of the terminal control.
     // Arguments:

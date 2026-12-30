@@ -125,6 +125,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         void ScaleChanged(const float scale);
         void SizeOrScaleChanged(const float width, const float height, const float scale);
 
+        float ZoomSize() const;
         void AdjustFontSize(float fontSizeDelta);
         void ResetFontSize();
         FontInfo GetFont() const;

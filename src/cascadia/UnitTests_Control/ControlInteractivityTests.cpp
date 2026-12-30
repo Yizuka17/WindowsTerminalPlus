@@ -37,6 +37,8 @@ namespace ControlUnitTests
         TEST_METHOD(TouchHorizontalDragSelectsUntilRelease);
         TEST_METHOD(TouchVerticalDragStillScrolls);
         TEST_METHOD(TouchLongPressRequestsContextMenu);
+        TEST_METHOD(TouchPinchZoomsBothWays);
+        TEST_METHOD(TouchInertiaStopsOnContactAndAtBoundary);
 
         TEST_METHOD(TestDragSelectOutsideBounds);
 
@@ -621,8 +623,8 @@ namespace ControlUnitTests
         const auto verticalAfterSelection = horizontal + til::point{ 0, 2 * fontSize.height };
 
         Log::Comment(L"A horizontal touch drag starts text selection");
-        interactivity->TouchPressed(start.to_core_point());
-        interactivity->TouchMoved(horizontal.to_core_point());
+        interactivity->TouchPressed(start.to_core_point(), 1, 0);
+        interactivity->TouchMoved(horizontal.to_core_point(), 1, 40'000);
         VERIFY_IS_TRUE(core->HasSelection());
         VERIFY_IS_TRUE(interactivity->TouchSelectionActive());
         VERIFY_ARE_EQUAL(static_cast<int>(Control::implementation::ControlInteractivity::TouchInteractionState::Selecting),
@@ -630,24 +632,24 @@ namespace ControlUnitTests
 
         Log::Comment(L"Once selection starts, vertical movement continues the selection instead of scrolling");
         const auto scrollOffset = core->ScrollOffset();
-        interactivity->TouchMoved(verticalAfterSelection.to_core_point());
+        interactivity->TouchMoved(verticalAfterSelection.to_core_point(), 1, 40'000);
         VERIFY_ARE_EQUAL(scrollOffset, core->ScrollOffset());
         VERIFY_ARE_EQUAL(7, core->_terminal->GetSelectionEnd().y);
 
         Log::Comment(L"Releasing preserves the completed selection");
-        interactivity->TouchReleased();
+        interactivity->TouchReleased(1, 150'000);
         VERIFY_IS_TRUE(core->HasSelection());
         VERIFY_IS_FALSE(interactivity->TouchSelectionActive());
 
         Log::Comment(L"A canceled touch does not behave like a tap and clear the existing selection");
-        interactivity->TouchPressed(start.to_core_point());
+        interactivity->TouchPressed(start.to_core_point(), 1, 0);
         interactivity->TouchCanceled();
         VERIFY_IS_TRUE(core->HasSelection());
         VERIFY_IS_FALSE(interactivity->TouchSelectionActive());
 
         Log::Comment(L"A subsequent touch tap clears the selection");
-        interactivity->TouchPressed(start.to_core_point());
-        interactivity->TouchReleased();
+        interactivity->TouchPressed(start.to_core_point(), 1, 0);
+        interactivity->TouchReleased(1, 150'000);
         VERIFY_IS_FALSE(core->HasSelection());
     }
 
@@ -668,7 +670,7 @@ namespace ControlUnitTests
             requestedPosition = { til::math::rounding, position.X, position.Y };
         });
 
-        interactivity->TouchPressed(contactPoint.to_core_point());
+        interactivity->TouchPressed(contactPoint.to_core_point(), 1, 0);
         interactivity->TouchLongPressed(contactPoint.to_core_point());
 
         VERIFY_ARE_EQUAL(1, requests);
@@ -677,9 +679,9 @@ namespace ControlUnitTests
                          static_cast<int>(interactivity->_touchInteractionState));
 
         Log::Comment(L"Movement after the hold does not turn the gesture into a selection");
-        interactivity->TouchMoved((contactPoint + til::point{ 3 * fontSize.width, 0 }).to_core_point());
+        interactivity->TouchMoved((contactPoint + til::point{ 3 * fontSize.width, 0 }).to_core_point(), 1, 40'000);
         VERIFY_IS_FALSE(core->HasSelection());
-        interactivity->TouchReleased();
+        interactivity->TouchReleased(1, 150'000);
     }
 
     void ControlInteractivityTests::TouchVerticalDragStillScrolls()
@@ -699,8 +701,8 @@ namespace ControlUnitTests
         const auto start = til::point{ 5 * fontSize.width, 5 * fontSize.height };
         const auto vertical = start + til::point{ 0, 2 * fontSize.height };
 
-        interactivity->TouchPressed(start.to_core_point());
-        interactivity->TouchMoved(vertical.to_core_point());
+        interactivity->TouchPressed(start.to_core_point(), 1, 0);
+        interactivity->TouchMoved(vertical.to_core_point(), 1, 40'000);
         VERIFY_ARE_EQUAL(19, core->ScrollOffset());
         VERIFY_IS_FALSE(core->HasSelection());
         VERIFY_IS_FALSE(interactivity->TouchSelectionActive());
@@ -708,9 +710,62 @@ namespace ControlUnitTests
                          static_cast<int>(interactivity->_touchInteractionState));
 
         Log::Comment(L"Once scrolling starts, horizontal movement cannot change it into selection");
-        interactivity->TouchMoved((vertical + til::point{ 5 * fontSize.width, 0 }).to_core_point());
+        interactivity->TouchMoved((vertical + til::point{ 5 * fontSize.width, 0 }).to_core_point(), 1, 40'000);
         VERIFY_IS_FALSE(core->HasSelection());
-        interactivity->TouchReleased();
+        interactivity->TouchReleased(1, 150'000);
+    }
+
+    void ControlInteractivityTests::TouchPinchZoomsBothWays()
+    {
+        auto [settings, conn] = _createSettingsAndConnection();
+        auto [core, interactivity] = _createCoreAndInteractivity(*settings, *conn);
+        _standardInit(core, interactivity);
+        interactivity->GotFocus();
+
+        const auto initial = core->ZoomSize();
+        interactivity->TouchPressed({ 20, 50 }, 9, 0);
+        interactivity->TouchPressed({ 120, 50 }, 3, 1'000);
+        interactivity->TouchMoved({ 170, 50 }, 3, 20'000);
+        VERIFY_IS_TRUE(core->ZoomSize() > initial);
+        interactivity->TouchMoved({ 90, 50 }, 3, 40'000);
+        VERIFY_IS_TRUE(core->ZoomSize() < initial);
+
+        interactivity->TouchReleased(3, 50'000);
+        interactivity->TouchMoved({ 100, 50 }, 9, 60'000);
+        interactivity->TouchReleased(9, 70'000);
+        VERIFY_IS_FALSE(core->HasSelection());
+        VERIFY_ARE_EQUAL(0.0f, interactivity->_touchVelocity);
+    }
+
+    void ControlInteractivityTests::TouchInertiaStopsOnContactAndAtBoundary()
+    {
+        auto [settings, conn] = _createSettingsAndConnection();
+        auto [core, interactivity] = _createCoreAndInteractivity(*settings, *conn);
+        _standardInit(core, interactivity);
+        for (auto i = 0; i < 40; ++i)
+        {
+            conn->WriteInput(winrt_wstring_to_array_view(L"Foo\r\n"));
+        }
+        interactivity->GotFocus();
+
+        const auto height = static_cast<int>(core->FontSize().Height);
+        interactivity->TouchPressed({ 20, 50 }, 1, 0);
+        interactivity->TouchMoved({ 20, 50 + 2 * height }, 1, 40'000);
+        interactivity->TouchReleased(1, 45'000);
+        const auto released = core->ScrollOffset();
+        interactivity->_advanceInertia(0.04f);
+        VERIFY_IS_LESS_THAN(core->ScrollOffset(), released);
+        interactivity->TouchPressed({ 20, 50 }, 2, 60'000);
+        VERIFY_ARE_EQUAL(0.0f, interactivity->_touchVelocity);
+        interactivity->TouchCanceled();
+
+        interactivity->ScrollToOffset(1.0f);
+        interactivity->TouchPressed({ 20, 50 }, 3, 80'000);
+        interactivity->TouchMoved({ 20, 50 + 2 * height }, 3, 120'000);
+        interactivity->TouchReleased(3, 125'000);
+        interactivity->_advanceInertia(0.04f);
+        VERIFY_ARE_EQUAL(0, core->ScrollOffset());
+        VERIFY_ARE_EQUAL(0.0f, interactivity->_touchVelocity);
     }
 
     void ControlInteractivityTests::TestDragSelectOutsideBounds()

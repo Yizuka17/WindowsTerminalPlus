@@ -36,7 +36,6 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                                                Control::IControlAppearance unfocusedAppearance,
                                                TerminalConnection::ITerminalConnection connection,
                                                Windows::System::DispatcherQueue dispatcher) :
-        _touchAnchor{ std::nullopt },
         _lastMouseClickTimestamp{},
         _lastMouseClickPos{},
         _selectionNeedsToBeCopied{ false }
@@ -69,6 +68,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void ControlInteractivity::Detach()
     {
+        TouchCanceled();
         if (_uiaEngine)
         {
             // There's a potential race here where we've removed the TermControl
@@ -122,6 +122,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void ControlInteractivity::Close()
     {
+        TouchCanceled();
         Closed.raise(*this, nullptr);
         _destroyInteractivityTimers();
         if (_core)
@@ -194,6 +195,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
 
     void ControlInteractivity::LostFocus()
     {
+        TouchCanceled();
         _focused = false;
 
         if (_uiaEngine.get())
@@ -276,6 +278,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                                               const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
                                               const Core::Point pixelPosition)
     {
+        _stopInertia();
         _core->ResetCursorBlinkTimeout();
 
         // Un-rounded coordinates; we only round when selecting text
@@ -381,14 +384,65 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     }
 
-    void ControlInteractivity::TouchPressed(const Core::Point contactPoint, const uint32_t pointerId)
+    void ControlInteractivity::TouchPressed(const Core::Point contactPoint, const uint32_t pointerId, const uint64_t timestamp)
     {
+        _stopInertia();
         _core->ResetCursorBlinkTimeout();
-        _touchPointerId = pointerId;
-        _touchAnchor = contactPoint;
-        _lastTouchPoint = contactPoint;
-        _touchStartedWithSelection = _core->HasSelection();
-        _touchInteractionState = TouchInteractionState::Pending;
+        if (_touchContacts.contains(pointerId))
+        {
+            return;
+        }
+
+        if (TouchSelectionActive())
+        {
+            _tryStopAutoScroll(_touchContacts.begin()->first);
+        }
+        _touchContacts.emplace(pointerId, contactPoint);
+
+        if (_touchContacts.size() == 1)
+        {
+            _touchAnchor = contactPoint;
+            _lastTouchTimestamp = timestamp;
+            _touchStartedWithSelection = _core->HasSelection();
+            _touchInteractionState = TouchInteractionState::Pending;
+        }
+        else
+        {
+            _touchInteractionState = TouchInteractionState::Pinching;
+            _pinchStartDistance = _touchDistance();
+            _pinchStartSize = _core->ZoomSize();
+        }
+    }
+
+    float ControlInteractivity::_touchDistance() const
+    {
+        const auto& first = _touchContacts.begin()->second;
+        const auto& second = _touchContacts.rbegin()->second;
+        return std::hypot(static_cast<float>(first.X - second.X), static_cast<float>(first.Y - second.Y));
+    }
+
+    void ControlInteractivity::_updatePinch()
+    {
+        if (_touchContacts.size() != 2)
+        {
+            return;
+        }
+
+        const auto distance = _touchDistance();
+        if (_pinchStartDistance < 1.0f)
+        {
+            _pinchStartDistance = distance;
+            return;
+        }
+
+        // Scale relative to the initial span so small moves accumulate without drift.
+        const auto size = _core->ZoomSize();
+        const auto target = std::clamp(_pinchStartSize * distance / _pinchStartDistance, 1.0f, std::max(96.0f, _pinchStartSize));
+        const auto delta = std::round(target - size);
+        if (delta != 0)
+        {
+            _core->AdjustFontSize(delta);
+        }
     }
 
     bool ControlInteractivity::PointerMoved(const uint32_t pointerId,
@@ -495,67 +549,75 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         }
     }
 
-    void ControlInteractivity::TouchMoved(const Core::Point newTouchPoint)
+    void ControlInteractivity::TouchMoved(const Core::Point newTouchPoint, const uint32_t pointerId, const uint64_t timestamp)
     {
-        _core->ResetCursorBlinkTimeout();
-
-        if (_focused &&
-            _touchAnchor)
+        const auto contact = _touchContacts.find(pointerId);
+        if (!_focused || contact == _touchContacts.end())
         {
-            const auto anchor = _touchAnchor.value();
+            return;
+        }
 
-            const auto fontSize{ _core->FontSize() };
+        _core->ResetCursorBlinkTimeout();
+        auto lastPoint = std::exchange(contact->second, newTouchPoint);
+        if (_touchInteractionState == TouchInteractionState::Pinching)
+        {
+            _updatePinch();
+            return;
+        }
 
-            if (_touchInteractionState == TouchInteractionState::Pending)
+        const auto anchor = _touchAnchor;
+        const auto fontSize{ _core->FontSize() };
+
+        if (_touchInteractionState == TouchInteractionState::Pending)
+        {
+            const auto dx = static_cast<float>(newTouchPoint.X - anchor.X);
+            const auto dy = static_cast<float>(newTouchPoint.Y - anchor.Y);
+            const auto intentThreshold = std::min(fontSize.Width, fontSize.Height) / 2.0f;
+
+            if (std::max(std::abs(dx), std::abs(dy)) > intentThreshold)
             {
-                const auto dx = static_cast<float>(newTouchPoint.X - anchor.X);
-                const auto dy = static_cast<float>(newTouchPoint.Y - anchor.Y);
-                const auto intentThreshold = std::min(fontSize.Width, fontSize.Height) / 2.0f;
-
-                if (std::max(std::abs(dx), std::abs(dy)) > intentThreshold)
+                if (std::abs(dx) > std::abs(dy))
                 {
-                    if (std::abs(dx) > std::abs(dy))
-                    {
-                        _touchInteractionState = TouchInteractionState::Selecting;
+                    _touchInteractionState = TouchInteractionState::Selecting;
 
-                        // Match mouse drag selection: when dragging left, put the
-                        // anchor at the right edge of the initially touched cell.
-                        auto terminalAnchor = _getTerminalPosition(til::point{ anchor }, false);
-                        if (dx < 0)
-                        {
-                            terminalAnchor.x++;
-                        }
-                        _core->SetSelectionAnchor(terminalAnchor);
-                        _selectionNeedsToBeCopied = true;
-                    }
-                    else
+                    // Match mouse drag selection: when dragging left, put the
+                    // anchor at the right edge of the initially touched cell.
+                    auto terminalAnchor = _getTerminalPosition(til::point{ anchor }, false);
+                    if (dx < 0)
                     {
-                        _touchInteractionState = TouchInteractionState::Scrolling;
+                        terminalAnchor.x++;
                     }
+                    _core->SetSelectionAnchor(terminalAnchor);
+                    _selectionNeedsToBeCopied = true;
+                }
+                else
+                {
+                    _touchInteractionState = TouchInteractionState::Scrolling;
+                    _internalScrollbarPosition = static_cast<float>(_core->ScrollOffset());
+                    lastPoint = anchor;
                 }
             }
+        }
 
-            if (_touchInteractionState == TouchInteractionState::Selecting)
+        if (TouchSelectionActive())
+        {
+            SetEndSelectionPoint(newTouchPoint);
+            _updateSelectionAutoScroll(pointerId, newTouchPoint);
+        }
+        else if (_touchInteractionState == TouchInteractionState::Scrolling && fontSize.Height > 0)
+        {
+            const auto rows = static_cast<float>(lastPoint.Y - newTouchPoint.Y) / fontSize.Height;
+            const auto elapsed = timestamp - _lastTouchTimestamp;
+            if (elapsed > 0)
             {
-                // Once horizontal movement starts a selection, keep extending it
-                // regardless of the subsequent movement direction until release.
-                SetEndSelectionPoint(newTouchPoint);
-                _updateSelectionAutoScroll(_touchPointerId, newTouchPoint);
+                // Pointer timestamps are in microseconds. Smooth short bursts of samples.
+                const auto seconds = elapsed / 1'000'000.0f;
+                const auto speed = std::clamp(rows / seconds, -120.0f, 120.0f);
+                _touchVelocity = seconds > 0.1f ? 0.0f : std::lerp(_touchVelocity, speed, std::min(1.0f, seconds / 0.04f));
+                _lastTouchTimestamp = timestamp;
             }
-            else if (_touchInteractionState == TouchInteractionState::Scrolling)
-            {
-                const auto lastPoint = _lastTouchPoint.value_or(anchor);
-                const auto dy = static_cast<float>(newTouchPoint.Y - lastPoint.Y);
-
-                // Preserve the existing row-based touch scrolling behavior.
-                if (std::abs(dy) > (fontSize.Height / 2.0f))
-                {
-                    const auto numRows = dy / -fontSize.Height;
-                    const auto newValue = numRows + _core->ScrollOffset();
-                    ScrollToOffset(newValue);
-                    _lastTouchPoint = newTouchPoint;
-                }
-            }
+            const auto maxOffset = std::max(0, _core->BufferHeight() - _core->ViewportSize().Height);
+            ScrollToOffset(std::clamp(_internalScrollbarPosition + rows, 0.0f, static_cast<float>(maxOffset)));
         }
     }
 
@@ -621,26 +683,111 @@ namespace winrt::Microsoft::Terminal::Control::implementation
         _tryStopAutoScroll(pointerId);
     }
 
-    void ControlInteractivity::TouchReleased()
+    void ControlInteractivity::TouchReleased(const uint32_t pointerId, const uint64_t timestamp)
     {
+        if (!_touchContacts.contains(pointerId))
+        {
+            return;
+        }
+        if (_touchContacts.size() > 1)
+        {
+            _touchContacts.erase(pointerId);
+            if (_touchContacts.size() == 2)
+            {
+                _pinchStartDistance = _touchDistance();
+                _pinchStartSize = _core->ZoomSize();
+            }
+            return;
+        }
+
         if (_touchInteractionState == TouchInteractionState::Pending && _touchStartedWithSelection)
         {
             _core->ClearSelection();
         }
 
+        const auto shouldCoast = _touchInteractionState == TouchInteractionState::Scrolling &&
+                                 timestamp - _lastTouchTimestamp <= 80'000 &&
+                                 std::abs(_touchVelocity) >= 3.0f;
+        const auto velocity = _touchVelocity;
         TouchCanceled();
+        if (shouldCoast)
+        {
+            _startInertia(velocity);
+        }
+    }
+
+    void ControlInteractivity::PointerCanceled(const uint32_t pointerId)
+    {
+        if (_touchContacts.contains(pointerId))
+        {
+            TouchCanceled();
+        }
+        else
+        {
+            _tryStopAutoScroll(pointerId);
+        }
     }
 
     void ControlInteractivity::TouchCanceled()
     {
         if (TouchSelectionActive())
         {
-            _tryStopAutoScroll(_touchPointerId);
+            _tryStopAutoScroll(_touchContacts.begin()->first);
         }
-        _touchAnchor = std::nullopt;
-        _lastTouchPoint = std::nullopt;
+        _touchContacts.clear();
         _touchInteractionState = TouchInteractionState::None;
         _touchStartedWithSelection = false;
+        _stopInertia();
+    }
+
+    void ControlInteractivity::_startInertia(const float velocity)
+    {
+        _touchVelocity = velocity;
+        if (!_inertiaTimer)
+        {
+            const auto queue = Windows::System::DispatcherQueue::GetForCurrentThread();
+            if (!queue)
+            {
+                return;
+            }
+            _inertiaTimer = queue.CreateTimer();
+            _inertiaTimer.Interval(std::chrono::milliseconds(16));
+            _inertiaTimer.Tick([weak = get_weak()](auto&&, auto&&) {
+                if (const auto self = weak.get())
+                {
+                    const auto now = std::chrono::steady_clock::now();
+                    const auto elapsed = now - std::exchange(self->_lastInertiaTick, now);
+                    self->_advanceInertia(std::chrono::duration<float>(elapsed).count());
+                }
+            });
+        }
+
+        _lastInertiaTick = std::chrono::steady_clock::now();
+        _inertiaTimer.Start();
+    }
+
+    void ControlInteractivity::_stopInertia()
+    {
+        if (_inertiaTimer && _inertiaTimer.IsRunning())
+        {
+            _inertiaTimer.Stop();
+        }
+        _touchVelocity = 0;
+    }
+
+    void ControlInteractivity::_advanceInertia(const float seconds)
+    {
+        // Integrate exponential decay so the distance is independent of frame rate.
+        constexpr auto friction = 5.0f;
+        const auto decay = std::exp(-friction * seconds);
+        const auto offset = _internalScrollbarPosition + _touchVelocity * (1.0f - decay) / friction;
+        const auto maxOffset = std::max(0, _core->BufferHeight() - _core->ViewportSize().Height);
+        ScrollToOffset(std::clamp(offset, 0.0f, static_cast<float>(maxOffset)));
+        _touchVelocity *= decay;
+        if (offset <= 0 || offset >= maxOffset || std::abs(_touchVelocity) < 1.0f)
+        {
+            _stopInertia();
+        }
     }
 
     // Method Description:
@@ -660,6 +807,7 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                                           const Core::Point pixelPosition,
                                           const Control::MouseButtonState buttonState)
     {
+        _stopInertia();
         _core->ResetCursorBlinkTimeout();
 
         // Short-circuit isReadOnly check to avoid warning dialog.
@@ -789,6 +937,11 @@ namespace winrt::Microsoft::Terminal::Control::implementation
     // - <none>
     void ControlInteractivity::ScrollToOffset(const float newValue, bool fromScrollBar)
     {
+        if (fromScrollBar)
+        {
+            _stopInertia();
+        }
+
         // Set this as the new value of our internal scrollbar representation.
         // We're doing this so we can accumulate fractional amounts of a row to
         // scroll each time the mouse scrolls.

@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <map>
+
 #include "EventArgs.h"
 #include "../buffer/out/search.h"
 
@@ -57,14 +59,14 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                             const uint64_t timestamp,
                             const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
                             const Core::Point pixelPosition);
-        void TouchPressed(const Core::Point contactPoint, const uint32_t pointerId = 0);
+        void TouchPressed(Core::Point contactPoint, uint32_t pointerId, uint64_t timestamp);
 
         bool PointerMoved(const uint32_t pointerId,
                           Control::MouseButtonState buttonState,
                           const unsigned int pointerUpdateKind,
                           const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
                           const Core::Point pixelPosition);
-        void TouchMoved(const Core::Point newTouchPoint);
+        void TouchMoved(Core::Point newTouchPoint, uint32_t pointerId, uint64_t timestamp);
         bool TouchSelectionActive() const noexcept;
         void TouchLongPressed(const Core::Point contactPoint);
 
@@ -73,8 +75,9 @@ namespace winrt::Microsoft::Terminal::Control::implementation
                              const unsigned int pointerUpdateKind,
                              const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
                              const Core::Point pixelPosition);
-        void TouchReleased();
+        void TouchReleased(uint32_t pointerId, uint64_t timestamp);
         void TouchCanceled();
+        void PointerCanceled(uint32_t pointerId);
 
         bool MouseWheel(const ::Microsoft::Terminal::Core::ControlKeyStates modifiers,
                         const Core::Point delta,
@@ -121,16 +124,26 @@ namespace winrt::Microsoft::Terminal::Control::implementation
             Scrolling,
             Selecting,
             ContextMenu,
+            Pinching,
         };
 
-        // Touch starts out pending. Once movement crosses the intent threshold,
-        // it is classified as either scrolling or selecting and remains latched
-        // in that mode until the contact is released.
-        std::optional<Core::Point> _touchAnchor;
-        uint32_t _touchPointerId{};
-        std::optional<Core::Point> _lastTouchPoint;
+        // Once two fingers participate, suppress single-finger gestures until all lift.
+        std::map<uint32_t, Core::Point> _touchContacts;
+        Core::Point _touchAnchor{};
         TouchInteractionState _touchInteractionState{ TouchInteractionState::None };
         bool _touchStartedWithSelection{ false };
+        float _pinchStartDistance{};
+        float _pinchStartSize{};
+        uint64_t _lastTouchTimestamp{};
+        float _touchVelocity{}; // rows per second
+        Windows::System::DispatcherQueueTimer _inertiaTimer{ nullptr };
+        std::chrono::steady_clock::time_point _lastInertiaTick{};
+
+        float _touchDistance() const;
+        void _updatePinch();
+        void _startInertia(float velocity);
+        void _stopInertia();
+        void _advanceInertia(float seconds);
 
         using Timestamp = uint64_t;
 
